@@ -20,6 +20,7 @@ import { HOST_ENTRY, HOST_NODE, idle, sleep, startHost } from "./harness.ts";
 import { startClaude } from "../fake-claude/host.ts";
 import { codexHost } from "../fake-codex/host.ts";
 import { agentHome, treeHomes } from "../../host/providers/tui.ts";
+import { homeOf } from "../../host/providers/env.ts";
 import { psVariable, type ReadVariable } from "../../host/process.ts";
 import { parseArgs } from "../../host/args.ts";
 import { planSubagent } from "../../host/subagent.ts";
@@ -304,6 +305,14 @@ test("tui-session: a process whose environment can't be read gives no home; the 
   ]);
   assert.equal(agentHome(3, "codex", read), null);
   assert.deepEqual(agentHome(4, "codex", (_p, name) => (name === "CODEX_HOME" ? "" : "x")), { dir: join(homedir(), ".codex"), home: null }, "empty is unset");
+
+  // No environment readable (Windows): every process in the tree has the root's home, so a launcher's child is
+  // looked for in it too.
+  const host = homeOf(process.env.CLAUDE_CONFIG_DIR, "claude");
+  assert.deepEqual(treeHomes([1, 2], "claude", () => undefined, false), [
+    { pid: 1, dir: host, home: undefined },
+    { pid: 2, dir: host, home: undefined },
+  ]);
 
   // A child that exited between pgrep and the read: its environment is gone.
   const gone = spawn("true");

@@ -196,15 +196,15 @@ export function agentHome(pid: number, agent: "claude" | "codex", read: ReadVari
 /**
  * Each process's home, in tree order: a process whose environment can't be
  * read has none, except the TUI's own (the root), which then has the default.
- * Where no process's environment is readable (`readable` false: Windows), the
- * root has the host's home and `home` undefined: unknown, so the chat's agent
+ * Where no process's environment is readable (`readable` false: Windows), every
+ * process has the host's home and `home` undefined: unknown, so the chat's agent
  * keeps the host's environment.
  */
 export function treeHomes(tree: number[], agent: "claude" | "codex", read: ReadVariable = processVariable, readable = environmentsReadable):
   { pid: number; dir: string; home: string | null | undefined }[] {
   const root = readable ? { dir: homeOf(null, agent), home: null } : { dir: homeOf(process.env[AGENT_HOMES[agent].variable], agent), home: undefined };
   return tree.flatMap((pid, i) => {
-    const h = agentHome(pid, agent, read) ?? (i === 0 ? root : null);
+    const h = agentHome(pid, agent, read) ?? (i === 0 || !readable ? { ...root } : null);
     return h ? [{ pid, ...h }] : [];
   });
 }

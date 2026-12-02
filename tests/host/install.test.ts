@@ -404,7 +404,7 @@ test("install.sh --host-only: the host command, printed; nothing in an app home,
   const out = sh("--host-only");
   const host = join(ROOT, "bin", "herdr-chat-host");
   assert.match(out, new RegExp(`^herdr-chat: host command: ${esc(host)}$`, "m"), "prints the host command");
-  assert.match(out, /machines\.<name>\.host/, "says where it goes on the Mac");
+  assert.match(out, /isn't on PATH; the app doesn't use a host on another machine yet/, "says the app doesn't use it yet");
   const built = spawnSync(host, ["build"], { encoding: "utf8", env });
   assert.equal(built.status, 0, built.stderr);
   assert.ok(JSON.parse(built.stdout).build, "the host command runs");

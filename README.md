@@ -91,10 +91,11 @@ window to "add the mod at github.com/ChmaraX/herdr-chat".
 - **Host only:** on a machine without the Herdr app (one a remote space runs
   on), `--host-only` installs just the host. It writes nothing in an app
   home, no layout, keys, sub-agent templates or agent notes, and doesn't put
-  the host command on PATH: it prints the host command's path, which you set
-  as that machine's `machines.<name>.host` in herdr-chat's settings on the
-  Mac. In a clone, `./install.sh --host-only`. A release folder serves one
-  target: `--host-only` over an app release (or the reverse) is refused.
+  the host command on PATH: it prints the host command's path. This is
+  groundwork: the app doesn't use it yet, and chats still run on the
+  computer running the Herdr app only (remote chats come with #6). In a
+  clone, `./install.sh --host-only`. A release folder serves one target:
+  `--host-only` over an app release (or the reverse) is refused.
 
 ## Quick start
 
