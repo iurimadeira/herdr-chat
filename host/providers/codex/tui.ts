@@ -8,7 +8,8 @@
 // inherits the home of the process that has it open (`home`), else the scanned home's.
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { openFiles, processStart, processTree, treeHomes, type TuiQuery, type TuiSession } from "../tui.ts";
+import { openFilesOf, processStart, processTree } from "../../process.ts";
+import { treeHomes, type TuiQuery, type TuiSession } from "../tui.ts";
 
 const real = (p: string) => {
   try {
@@ -56,13 +57,14 @@ function meta(file: string): { cwd: string | null; model: string | null; effort:
 export function codexTuiSession(q: TuiQuery): TuiSession {
   const tree = processTree(q.pid);
   const homes = treeHomes(tree, "codex");
-  const open = openFiles(tree).find((o) => /\/rollout-[^/]*\.jsonl$/.test(o.file));
+  // null: this OS can't tell (Windows): the folder's newest session below.
+  const open = (openFilesOf(tree) ?? []).find((o) => /\/rollout-[^/]*\.jsonl$/.test(o.file));
   // The holder's home; one whose environment can't be read, the TUI's (the root's).
   let found = open ? { file: open.file, home: (homes.find((h) => h.pid === open.pid) ?? homes[0]!).home } : null;
   if (!found) {
     const since = (processStart(q.pid) ?? Date.now() - 86_400_000) - 5000;
     const cwd = real(q.cwd);
-    let best: { file: string; home: string | null; t: number } | null = null;
+    let best: { file: string; home: string | null | undefined; t: number } | null = null;
     const seen = new Set<string>();
     for (const h of homes) {
       if (seen.has(h.dir)) continue;
