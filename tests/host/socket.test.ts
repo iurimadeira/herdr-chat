@@ -8,6 +8,7 @@ import { ChatClient } from "../../host/client.ts";
 import { dirname, join } from "node:path";
 import { startHost, idle, sleep, Host, TMP, tcpListening } from "./harness.ts";
 import { LineFramer } from "../../host/framing.ts";
+import { claimDir } from "../../host/claim.ts";
 
 type Rec = Record<string, any>;
 
@@ -84,13 +85,16 @@ test("unix socket: a new host removes only dead hosts' sockets, never a live one
   await staleSocket(legacy);
   await staleSocket(other);
   writeFileSync(notSocket, "not a socket");
-  const a = await startHost({ name: "unix-two-a", dir, chat, speed: 5 });
+  // Two live hosts of one chat: since the claim (one host per chat) only beside a host from before it,
+  // as in one-host.test.ts: `a` loses its claim, and its registry check is held off (a pre-claim host has none).
+  const a = await startHost({ name: "unix-two-a", dir, chat, speed: 5, env: { HERDR_CHAT_REGISTRY_CHECK_MS: "600000" } });
   let b: Host | null = null;
   try {
     assert.ok(!existsSync(dead), "a dead host's socket of this chat is removed");
     assert.ok(!existsSync(legacy), "the pre-pid name of a dead host too");
     assert.ok(existsSync(notSocket), "a file that isn't a socket stays");
     assert.ok(existsSync(other), "another chat's socket stays");
+    rmSync(claimDir(a.stateDir, chat), { recursive: true, force: true });
     const aSock = a.registry!.socket!;
     b = await new Host({ name: "unix-two-b", dir, chat, speed: 5 }).start();
     const bSock = b.registry!.socket!;

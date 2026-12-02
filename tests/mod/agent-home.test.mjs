@@ -44,11 +44,11 @@ test("new chat: carries the source chat's home (the host's state, else its prop)
 });
 
 test("Continue as chat: a sub-agent's launcher and a top-level chat's pane get the TUI's home", () => {
-  assert.deepEqual(subagentArgs({ launcher: "/b/herdr-chat-subagent", agent: "claude", found: { session: "/s", home: "/h/alt", args: [] } }),
+  assert.deepEqual(subagentArgs({ launcher: ["/b/herdr-chat-subagent"], agent: "claude", found: { session: "/s", home: "/h/alt", args: [] } }),
     ["/b/herdr-chat-subagent", "--provider", "claude", "--session", "/s", "--agent-home=/h/alt"]);
-  assert.deepEqual(subagentArgs({ launcher: "/b/l", agent: "codex", found: { session: "/s", home: null, args: ["-m", "x"] } }),
-    ["/b/l", "--provider", "codex", "--session", "/s", "--agent-home=", "--", "-m", "x"]);
-  assert.deepEqual(subagentArgs({ launcher: "/b/l", agent: "pi", found: { session: "/s" } }), ["/b/l", "--provider", "pi", "--session", "/s"]);
+  assert.deepEqual(subagentArgs({ launcher: ["node", "/b/l.mjs"], agent: "codex", found: { session: "/s", home: null, args: ["-m", "x"] } }),
+    ["node", "/b/l.mjs", "--provider", "codex", "--session", "/s", "--agent-home=", "--", "-m", "x"]);
+  assert.deepEqual(subagentArgs({ launcher: ["/b/l"], agent: "pi", found: { session: "/s" } }), ["/b/l", "--provider", "pi", "--session", "/s"]);
   const p = inPlaceProps({ chat: "c-1", agent: "claude", pid: 7, cwd: "/w", found: { session: "/s", home: null, model: "m" } });
   assert.deepEqual(p, { chat: "c-1", provider: "claude", session: "/s", afterPid: 7, cwd: "/w", agentHome: "", model: "m" });
   assert.equal("agentHome" in inPlaceProps({ chat: "c", agent: "pi", pid: 1, cwd: "/", found: { session: "/s" } }), false);

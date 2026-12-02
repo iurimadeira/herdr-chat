@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install herdr-chat's host on a machine without the Herdr app: the machine of a
-# remote space, where the Mac's chat starts the host through herdr-core.
+# remote space. Groundwork: the app doesn't use it yet, chats run on the computer
+# running the Herdr app only (remote chats come with #6).
 # The root install.sh runs this for --host-only: from a clone (./install.sh --host-only),
 # or from a release it downloaded and unpacked.
 #
@@ -12,9 +13,8 @@
 # layout, keys, settings), no hc chat templates, no sub-agents notes. What it does:
 #   - a clone: the host's runtime dependencies (npm install --omit=dev) when missing;
 #     a release has them bundled
-#   - checks that the host command runs, and prints it: on the Mac, that path is
-#     this machine's "host" in herdr-chat's settings (machines.<name>.host),
-#     since the host command isn't put on PATH
+#   - checks that the host command runs, and prints its path, since the host
+#     command isn't put on PATH
 set -euo pipefail
 
 # ROOT: the tree to install from (a clone, or an unpacked release). LINK: the path
@@ -61,4 +61,4 @@ HOST="$LINK/bin/herdr-chat-host"
 
 say "done: herdr-chat $VERSION's host, no Herdr app home and no templates touched"
 say "host command: $HOST"
-say "it isn't on PATH: on the Mac, set this machine's \"host\" in herdr-chat's settings (machines.<name>.host) to it"
+say "it isn't on PATH; the app doesn't use a host on another machine yet (remote chats come with #6)"

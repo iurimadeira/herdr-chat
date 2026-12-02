@@ -2,21 +2,26 @@
 // (`herdr-chat-host tui-session`), each agent its own way: Pi's lock-extension
 // label, Claude Code's live-process registry, Codex's rollout it has open, else
 // its newest rollout in the TUI's folder since it started (one in another
-// folder, or older, isn't it). Claude Code's and Codex's files are in the agent
-// home the TUI process itself uses (CLAUDE_CONFIG_DIR / CODEX_HOME in its
-// environment, else ~/.claude / ~/.codex), not the host's; the chat's agent
-// inherits that home (`home`, given to serve as --agent-home, as the mod does).
-// The TUI is a real process (sleep), so its pid, start time and environment are real.
+// folder, or older, isn't it), Antigravity's conversation database the TUI has
+// open. Claude Code's and Codex's files are in the agent home the TUI process
+// itself uses (CLAUDE_CONFIG_DIR / CODEX_HOME in its environment, else
+// ~/.claude / ~/.codex), not the host's; the chat's agent inherits that home
+// (`home`, given to serve as --agent-home, as the mod does).
+// The TUI is a real process (sleep), so its pid, start time and environment are real; the terminal says it
+// runs the agent (its argv as Herdr reports it), so the host takes that pid.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { HOST_ENTRY, HOST_NODE, idle, sleep, startHost } from "./harness.ts";
 import { startClaude } from "../fake-claude/host.ts";
 import { codexHost } from "../fake-codex/host.ts";
-import { agentHome, psVariable, treeHomes, type ReadVariable } from "../../host/providers/tui.ts";
+import { agentHome, treeHomes } from "../../host/providers/tui.ts";
+import { homeOf } from "../../host/providers/env.ts";
+import { psVariable, type ReadVariable } from "../../host/process.ts";
 import { parseArgs } from "../../host/args.ts";
 import { planSubagent } from "../../host/subagent.ts";
 import { readChatConfig } from "../../host/settings.ts";
@@ -24,7 +29,8 @@ import { readChatConfig } from "../../host/settings.ts";
 const jsonl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
 
 function ask(provider: string, pid: number, cwd: string, env: Record<string, string>, label?: string) {
-  const r = spawnSync(HOST_NODE, [HOST_ENTRY, "tui-session", "--provider", provider, "--pid", String(pid), "--cwd", cwd, ...(label ? ["--label", label] : [])],
+  const terminal = { pid, argv: [`/usr/local/bin/${provider}`], foreground: { pid, argv: [`/usr/local/bin/${provider}`] } };
+  const r = spawnSync(HOST_NODE, [HOST_ENTRY, "tui-session", "--provider", provider, "--terminal", JSON.stringify(terminal), "--cwd", cwd, ...(label ? ["--label", label] : [])],
     { encoding: "utf8", env: { ...process.env, ...env } });
   return r.status === 0 ? { ok: JSON.parse(r.stdout) } : { error: r.stderr.trim() };
 }
@@ -75,7 +81,7 @@ function claudeHome(home: string, pid: number, id: string, cwd: string, prompt =
 
 const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), "herdr-chat-tui-")));
 
-test("tui-session: Pi by its label (with the session's model and thinking), Claude Code by its registry, Codex by its newest rollout in the folder", async () => {
+test("tui-session: Pi by its label (with the session's model and thinking), Claude Code by its registry (a Code Mode session refused), Codex by its newest rollout in the folder", async () => {
   const d = tmp();
   const cwd = join(d, "repo");
   mkdirSync(cwd);
@@ -88,7 +94,7 @@ test("tui-session: Pi by its label (with the session's model and thinking), Clau
     // Pi: the label is the session; no label, a reason.
     const pi = join(d, "pi.jsonl");
     writeFileSync(pi, jsonl([{ type: "session", id: "s" }, { type: "model_change", provider: "anthropic", modelId: "claude-haiku-4-5" }, { type: "thinking_level_change", thinkingLevel: "low" }]));
-    assert.deepEqual(ask("pi", pid, cwd, {}, pi).ok, { session: pi, model: "anthropic/claude-haiku-4-5", thinking: "low", args: ["--model", "anthropic/claude-haiku-4-5", "--thinking", "low"] });
+    assert.deepEqual(ask("pi", pid, cwd, {}, pi).ok, { pid, group: null, session: pi, model: "anthropic/claude-haiku-4-5", thinking: "low", args: ["--model", "anthropic/claude-haiku-4-5", "--thinking", "low"] });
     assert.match(ask("pi", pid, cwd, {}).error!, /restart it to load the herdr-chat-lock extension/);
 
     // Claude Code: <config>/sessions/<pid>.json → its transcript; none written yet, a reason.
@@ -98,7 +104,11 @@ test("tui-session: Pi by its label (with the session's model and thinking), Clau
     const project = join(claude, "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
     mkdirSync(project, { recursive: true });
     writeFileSync(join(project, "abc-123.jsonl"), jsonl([{ type: "user", message: { role: "user", content: "hi" } }]));
-    assert.deepEqual(ask("claude", pid, cwd, {}).ok, { session: join(project, "abc-123.jsonl"), home: claude });
+    assert.deepEqual(ask("claude", pid, cwd, {}).ok, { pid, group: null, session: join(project, "abc-123.jsonl"), home: claude });
+    // A Code Mode session (its `repl-mode` record): Claude Code resumes it only in its terminal, so it's refused
+    // before the TUI is stopped.
+    writeFileSync(join(project, "abc-123.jsonl"), jsonl([{ type: "repl-mode", replMode: true, sessionId: "abc-123" }, { type: "user", message: { role: "user", content: "hi" } }]));
+    assert.match(ask("claude", pid, cwd, {}).error!, /runs in Code Mode, which Claude Code resumes only in its terminal/);
     const other = startTui({ CLAUDE_CONFIG_DIR: claude });
     try {
       assert.equal(ask("claude", other.pid!, cwd, {}).error, `herdr-chat-host: Claude Code didn't register this process (no ${claude}/sessions/${other.pid}.json)`);
@@ -111,7 +121,7 @@ test("tui-session: Pi by its label (with the session's model and thinking), Clau
     rollout(codex, "other", join(d, "elsewhere"), "gpt-other", 0); // another folder
     const mine = rollout(codex, "mine", cwd, "gpt-5.6-luna", 0);
     assert.deepEqual(ask("codex", pid, cwd, {}).ok, {
-      session: mine, home: codex, model: "openai/gpt-5.6-luna", thinking: "high", args: ["-c", 'model="gpt-5.6-luna"', "-c", 'model_reasoning_effort="high"'],
+      pid, group: null, session: mine, home: codex, model: "openai/gpt-5.6-luna", thinking: "high", args: ["-c", 'model="gpt-5.6-luna"', "-c", 'model_reasoning_effort="high"'],
     });
   } finally {
     tui.kill();
@@ -129,7 +139,7 @@ test("tui-session: a Claude Code TUI with its own CLAUDE_CONFIG_DIR continues as
     // The host's own home has this pid registered too, on another session: not the TUI's.
     claudeHome(hosts, tui.pid!, "22222222-2222-4222-8222-222222222222", cwd, "another home's prompt");
     const found = ask("claude", tui.pid!, cwd, { CLAUDE_CONFIG_DIR: hosts }).ok;
-    assert.deepEqual(found, { session: file, home: mine });
+    assert.deepEqual(found, { pid: tui.pid, group: null, session: file, home: mine });
 
     // The TUI quits (the hand-off). The chat's host runs in another home (the
     // harness's own CLAUDE_CONFIG_DIR); its agent gets the TUI's, from tui-session.
@@ -191,7 +201,7 @@ test("tui-session: a launcher's child agent is found in the child's own home", a
     }
     assert.ok(child > 0, "the launcher's child");
     const file = claudeHome(home, child, "33333333-3333-4333-8333-333333333333", cwd);
-    assert.deepEqual(ask("claude", tui.pid!, cwd, {}).ok, { session: file, home });
+    assert.deepEqual(ask("claude", tui.pid!, cwd, {}).ok, { pid: tui.pid, group: null, session: file, home });
   } finally {
     if (child) process.kill(child);
     tui.kill();
@@ -258,7 +268,7 @@ test("tui-session: a TUI with no CLAUDE_CONFIG_DIR / CODEX_HOME uses ~/.claude /
     const file = claudeHome(join(home, ".claude"), tui.pid!, "44444444-4444-4444-8444-444444444444", cwd, "the default home's prompt");
     claudeHome(join(d, "decoy-claude"), tui.pid!, "55555555-5555-4555-8555-555555555555", cwd);
     const found = ask("claude", tui.pid!, cwd, { HOME: home, CLAUDE_CONFIG_DIR: join(d, "decoy-claude") }).ok;
-    assert.deepEqual(found, { session: file, home: null });
+    assert.deepEqual(found, { pid: tui.pid, group: null, session: file, home: null });
 
     const own = rollout(join(home, ".codex"), "019a0000-0000-7000-8000-00000000000d", cwd, "gpt-default", 0);
     rollout(join(d, "decoy-codex"), "019a0000-0000-7000-8000-00000000000e", cwd, "gpt-decoy", 0);
@@ -295,6 +305,14 @@ test("tui-session: a process whose environment can't be read gives no home; the 
   ]);
   assert.equal(agentHome(3, "codex", read), null);
   assert.deepEqual(agentHome(4, "codex", (_p, name) => (name === "CODEX_HOME" ? "" : "x")), { dir: join(homedir(), ".codex"), home: null }, "empty is unset");
+
+  // No environment readable (Windows): every process in the tree has the root's home, so a launcher's child is
+  // looked for in it too.
+  const host = homeOf(process.env.CLAUDE_CONFIG_DIR, "claude");
+  assert.deepEqual(treeHomes([1, 2], "claude", () => undefined, false), [
+    { pid: 1, dir: host, home: undefined },
+    { pid: 2, dir: host, home: undefined },
+  ]);
 
   // A child that exited between pgrep and the read: its environment is gone.
   const gone = spawn("true");
@@ -333,5 +351,44 @@ test("tui-session: serve ignores --agent-home for Pi (its home is never looked f
     assert.equal(h.client.state.agentHome, null);
   } finally {
     await h.stop();
+  }
+});
+
+// Antigravity: the conversation the TUI's process tree holds open (agy keeps it in SQLite, so a -wal file may be
+// what lsof names, and a launcher's child may hold it). How it can go wrong, and the case that catches it:
+// - another SQLite file (agy's own state) taken for the conversation: "state.db" below;
+// - the -wal file's name returned as the session (the chat would resume "<id>.db-wal"): one TUI holds only that;
+// - a file held by the launcher's child missed: every file is held by the child, under `sh`;
+// - none open (a new TUI, no message yet): a reason, not a guess;
+// - two conversations open: refused, not one of them picked.
+test("tui-session: Antigravity by the conversation its process tree has open", { skip: process.platform === "win32" && "no lsof on Windows" }, async (t) => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "herdr-chat-agy-tui-")));
+  const conv = join(home, ".gemini", "antigravity-cli", "conversations");
+  mkdirSync(conv, { recursive: true });
+  const holds = async (files: string[]) => {
+    for (const f of files) writeFileSync(f, "");
+    // The TUI: a launcher (sh) whose child holds the files, as a node-launched agy's would.
+    const script = `const fs = require("fs"); for (const f of JSON.parse(process.argv[1])) fs.openSync(f, "r"); console.log("open"); setTimeout(() => {}, 30000);`;
+    const tui = spawn("sh", ["-c", `"$0" -e "$1" "$2"; true`, process.execPath, script, JSON.stringify(files)], { stdio: ["ignore", "pipe", "ignore"] });
+    await once(tui.stdout!, "data");
+    return tui;
+  };
+  const ask_ = (pid: number) => ask("agy", pid, home, { HOME: home });
+  const cases: [string, string[], (r: ReturnType<typeof ask>, pid: number) => void][] = [
+    ["its .db, beside agy's own state.db", [join(conv, "conv-a.db"), join(home, ".gemini", "antigravity-cli", "state.db")],
+      (r, pid) => assert.deepEqual(r.ok, { pid, group: null, session: join(conv, "conv-a.db") })],
+    ["only its -wal", [join(conv, "conv-b.db-wal")], (r) => assert.equal(r.ok?.session, join(conv, "conv-b.db"))],
+    ["none yet", [join(home, "notes.txt")], (r) => assert.match(r.error!, /no conversation open: send it a message first/)],
+    ["two", [join(conv, "conv-c.db"), join(conv, "conv-d.db")], (r) => assert.match(r.error!, /2 conversations open \(conv-c, conv-d\)/)],
+  ];
+  for (const [name, files, check] of cases) {
+    await t.test(name, async () => {
+      const tui = await holds(files);
+      try {
+        check(ask_(tui.pid!), tui.pid!);
+      } finally {
+        tui.kill();
+      }
+    });
   }
 });
